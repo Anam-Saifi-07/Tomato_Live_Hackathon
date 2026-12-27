@@ -16,6 +16,8 @@ public interface DeliveryAssignmentRepository
 
     boolean existsByOrder_Id(Long orderId);
 
+    Optional<DeliveryAssignment> findByOrderId(Long orderId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT a

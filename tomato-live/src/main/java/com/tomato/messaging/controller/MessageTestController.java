@@ -6,7 +6,9 @@ import com.tomato.messaging.publisher.OrderEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/test/messages")
@@ -23,13 +25,23 @@ public class MessageTestController {
         this.eventPublisher = eventPublisher;
     }
 
+    /**
+     * Publishes an Order Ready event directly (bypassing the outbox).
+     *
+     * <p>Optional {@code eventId} pins the event ID, so the SAME
+     * event can be published twice to demonstrate the consumer's
+     * idempotency ledger (Chapter 9, Part 10). Without it a fresh
+     * UUID is generated, as production traffic does.</p>
+     */
     @PostMapping("/order-ready/{orderId}")
     public ResponseEntity<Map<String, Object>> publishOrderReady(
-            @PathVariable Long orderId
+            @PathVariable Long orderId,
+            @RequestParam(required = false) UUID eventId
     ) {
 
-        OrderReadyEvent event =
-                eventFactory.createOrderReadyEvent(orderId);
+        OrderReadyEvent event = eventId != null
+                ? new OrderReadyEvent(eventId, orderId, Instant.now())
+                : eventFactory.createOrderReadyEvent(orderId);
 
         eventPublisher.publishOrderReadyEvent(event);
 

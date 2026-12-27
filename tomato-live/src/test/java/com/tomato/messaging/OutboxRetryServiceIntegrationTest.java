@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the service methods open and commit their own short transactions, and
  * the assertions must observe those committed results.</p>
  */
-@SpringBootTest
+@SpringBootTest(properties = "outbox.publisher.enabled=false")
 class OutboxRetryServiceIntegrationTest {
 
     private static final String WORKER = "test-worker";

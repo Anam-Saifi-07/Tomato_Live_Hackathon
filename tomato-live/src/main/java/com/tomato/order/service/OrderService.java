@@ -8,6 +8,9 @@ import com.tomato.comman.exception.IdempotencyConflictException;
 import com.tomato.comman.exception.ResourceNotFoundException;
 import com.tomato.customer.entity.Customer;
 import com.tomato.customer.repository.CustomerRepository;
+import com.tomato.dispatch.entity.AssignmentStatus;
+import com.tomato.dispatch.entity.DeliveryAssignment;
+import com.tomato.dispatch.repository.DeliveryAssignmentRepository;
 import com.tomato.messaging.event.OrderEventFactory;
 import com.tomato.messaging.publisher.OrderEventPublisher;
 import com.tomato.order.dto.*;
@@ -20,6 +23,8 @@ import com.tomato.restaurant.repository.RestaurantRepository;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.geo.Point;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +52,8 @@ import org.springframework.data.repository.query.Param;
 @Service
 public class OrderService {
 
+    private static final String RIDER_GEO_KEY = "riders:locations";
+
 //    private final OrderEventPublisher orderEventPublisher;
 //    private final OrderEventFactory orderEventFactory;
 private final OutboxService outboxService;
@@ -54,6 +61,8 @@ private final OutboxService outboxService;
     private final RestaurantRepository restaurantRepository;
     private final MenuItemRepository menuItemRepository;
     private final CustomerOrderRepository orderRepository;
+    private final DeliveryAssignmentRepository assignmentRepository;
+    private final StringRedisTemplate redisTemplate;
 
     public OrderService(
             CustomerRepository customerRepository,
@@ -62,13 +71,17 @@ private final OutboxService outboxService;
             CustomerOrderRepository orderRepository,
             OrderEventPublisher orderEventPublisher,
             OrderEventFactory orderEventFactory,
-            OutboxService outboxService) {
+            OutboxService outboxService,
+            DeliveryAssignmentRepository assignmentRepository,
+            StringRedisTemplate redisTemplate) {
         this.outboxService=outboxService;
 
         this.customerRepository = customerRepository;
         this.restaurantRepository = restaurantRepository;
         this.menuItemRepository = menuItemRepository;
         this.orderRepository = orderRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.redisTemplate = redisTemplate;
 //        this.orderEventPublisher=orderEventPublisher;
 //        this.orderEventFactory=orderEventFactory;
     }
@@ -279,6 +292,67 @@ private final OutboxService outboxService;
         validateOrderAccess(order, currentUser);
 
         return toDetailsResponse(order);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderTrackingResponse getOrderTracking(
+            Long orderId,
+            User currentUser) {
+
+        CustomerOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Order not found"
+                ));
+
+        validateOrderAccess(order, currentUser);
+
+        DeliveryAssignment assignment = assignmentRepository
+                .findByOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Rider is not assigned to this order yet"
+                ));
+
+        if (assignment.getStatus() != AssignmentStatus.ACTIVE) {
+            throw new ResourceNotFoundException(
+                    "Rider is not assigned to this order anymore"
+            );
+        }
+
+        Long riderId = assignment.getRider().getId();
+
+        BigDecimal latitude;
+        BigDecimal longitude;
+
+        // Prefer the live Redis GEO position, fall back to the
+        // last persisted rider coordinates.
+        List<Point> positions = redisTemplate.opsForGeo()
+                .position(RIDER_GEO_KEY, riderId.toString());
+
+        Point live = (positions == null || positions.isEmpty())
+                ? null
+                : positions.get(0);
+
+        if (live != null) {
+            latitude = BigDecimal.valueOf(live.getY());
+            longitude = BigDecimal.valueOf(live.getX());
+        } else {
+            latitude = assignment.getRider().getLastLatitude();
+            longitude = assignment.getRider().getLastLongitude();
+        }
+
+        if (latitude == null || longitude == null) {
+            throw new ResourceNotFoundException(
+                    "Rider location is not available yet"
+            );
+        }
+
+        return new OrderTrackingResponse(
+                order.getId(),
+                riderId,
+                latitude,
+                longitude,
+                assignment.getRider().getLastLocationUpdate()
+        );
     }
 
     private void validateOrderAccess(

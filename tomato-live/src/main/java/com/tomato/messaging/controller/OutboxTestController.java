@@ -42,18 +42,34 @@ public class OutboxTestController {
     /**
      * Seeds a brand-new PENDING outbox event so the manual
      * walkthrough does not depend on real order traffic.
+     *
+     * <p>{@code routingKey} defaults to the real, bound key; passing
+     * an unbound key seeds an UNROUTABLE event for the failure-matrix
+     * demonstration (Chapter 9, Part 9).</p>
      */
     @PostMapping("/seed")
-    public ResponseEntity<Map<String, Object>> seed() {
+    public ResponseEntity<Map<String, Object>> seed(
+            @RequestParam(defaultValue = "order.ready")
+            String routingKey
+    ) {
 
         OutboxEvent event = new OutboxEvent();
 
-        event.setEventId(java.util.UUID.randomUUID().toString());
+        String eventId = java.util.UUID.randomUUID().toString();
+
+        event.setEventId(eventId);
         event.setAggregateType("ORDER");
         event.setAggregateId("424242");
         event.setEventType("ORDER_READY");
-        event.setRoutingKey("order.ready");
-        event.setPayload("{\"source\":\"manual-test\"}");
+        event.setRoutingKey(routingKey);
+        // Valid OrderReadyEvent JSON so the consumer can deserialize
+        // it (payload eventId matches the outbox row, as production
+        // events written by OutboxService do).
+        event.setPayload(
+                "{\"eventId\":\"" + eventId
+                        + "\",\"orderId\":424242"
+                        + ",\"occurredAt\":\"" + Instant.now() + "\"}"
+        );
         event.setStatus(com.tomato.messaging.entity.OutboxStatus.PENDING);
         event.setRetryCount(0);
         event.setNextAttemptAt(Instant.now());

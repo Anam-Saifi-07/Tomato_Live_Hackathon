@@ -16,6 +16,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import com.tomato.order.dto.OrderDetailsResponse;
+import com.tomato.order.dto.OrderTrackingResponse;
 import com.tomato.order.dto.UpdateOrderStatusRequest;
 import com.tomato.order.entity.OrderStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -62,6 +63,18 @@ public class OrderController {
 
         OrderDetailsResponse response =
                 orderService.getOrderById(orderId, currentUser);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/{orderId}/tracking")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<OrderTrackingResponse> getOrderTracking(
+            @PathVariable Long orderId,
+            @AuthenticationPrincipal User currentUser) {
+
+        OrderTrackingResponse response =
+                orderService.getOrderTracking(orderId, currentUser);
 
         return ResponseEntity.ok(response);
     }

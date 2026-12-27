@@ -112,4 +112,28 @@ public interface OutboxEventRepository
             @Param("pendingStatus") OutboxStatus pendingStatus,
             @Param("failedStatus") OutboxStatus failedStatus
     );
+
+    /**
+     * Extends the lease of an event this worker still owns, right
+     * before it talks to RabbitMQ.
+     *
+     * <p>The WHERE clause makes the renewal conditional: if the lease
+     * already expired and another worker reclaimed the event, the
+     * ownership check matches zero rows and nothing is extended.</p>
+     *
+     * @return 1 = lease renewed, 0 = ownership already lost
+     */
+    @Modifying
+    @Query("""
+        UPDATE OutboxEvent e
+        SET e.lockedUntil = :newLockedUntil
+        WHERE e.id = :id
+          AND e.status = 'PROCESSING'
+          AND e.lockedBy = :workerId
+        """)
+    int renewLease(
+            @Param("id") Long id,
+            @Param("workerId") String workerId,
+            @Param("newLockedUntil") Instant newLockedUntil
+    );
 }
