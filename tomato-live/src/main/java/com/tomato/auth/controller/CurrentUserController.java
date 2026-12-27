@@ -1,0 +1,26 @@
+package com.tomato.auth.controller;
+
+import com.tomato.auth.entity.User;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/auth")
+public class CurrentUserController {
+
+    @GetMapping("/me")
+    public Map<String, Object> getCurrentUser(
+            @AuthenticationPrincipal User user) {
+
+        return Map.of(
+                "id", user.getId(),
+                "name", user.getName(),
+                "email", user.getEmail(),
+                "role", user.getRole().name()
+        );
+    }
+}
